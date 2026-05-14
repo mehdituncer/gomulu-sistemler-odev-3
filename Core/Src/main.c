@@ -163,6 +163,32 @@ int main(void)
     blink_count = flash_val; /* Gecerli bir degerse kullanmaya devam et */
   }
 
+  /* Cihaza enerji verildigi anda buton basiliyorsa 3 saniye bekle (Fabrika ayarlari kontrolu) */
+  if (HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_0) == GPIO_PIN_RESET)
+  {
+    uint32_t start_tick = HAL_GetTick();
+    uint8_t long_press_valid = 1;
+    
+    /* 3 saniye boyunca butonun basili kalip kalmadigini kontrol et */
+    while ((HAL_GetTick() - start_tick) < 3000)
+    {
+      if (HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_0) != GPIO_PIN_RESET)
+      {
+        long_press_valid = 0; /* 3 saniye dolmadan elini cekti */
+        break;
+      }
+    }
+    
+    if (long_press_valid)
+    {
+      blink_count = 4; /* Fabrika ayarlarina dondur */
+      Flash_Write(FLASH_USER_START_ADDR, blink_count);
+      
+      /* Buton birakilana kadar programin asagi gecmesini engelle (Istege bagli) */
+      while(HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_0) == GPIO_PIN_RESET) { }
+    }
+  }
+
   /* Timer2'yi kesme (interrupt) modunda baslat */
   HAL_TIM_Base_Start_IT(&htim2);
   /* USER CODE END 2 */
@@ -171,55 +197,39 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   uint8_t button_state = 0;
   uint32_t button_press_start = 0;
-  uint8_t factory_reset_done = 0;
-  uint8_t boot_check_active = 0;
-
-  /* Eger cihaz acildigi anda buton basiliyorsa boot kontrolunu aktif et */
-  if (HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_0) == GPIO_PIN_RESET) {
-      button_state = 1;
-      button_press_start = 0; /* Sifirinci milisaniyede basildi */
-      boot_check_active = 1;
-  }
 
   while (1)
   {
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    /* Butona basildi mi? (Pull-Up yuzunden GND'ye cekildiginde RESET okuruz) */
     if (HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_0) == GPIO_PIN_RESET) 
     {
+      /* Eger butona yeni basildiysa (ilk temas) */
       if (button_state == 0)
       {
-        button_state = 1;
-        button_press_start = HAL_GetTick();
-      }
-      
-      /* Eger cihaz basladigindan beri buton basiliyorsa ve 3 saniye gectiyse (Fabrika Ayarlari) */
-      if (boot_check_active && factory_reset_done == 0 && HAL_GetTick() >= 3000)
-      {
-         blink_count = 4;
-         Flash_Write(FLASH_USER_START_ADDR, blink_count);
-         factory_reset_done = 1;
+        button_state = 1;                    /* Buton basildi isareti koy */
+        button_press_start = HAL_GetTick();    /* Baslangic zamanini (milisaniye) kaydet */
       }
     }
     else /* Buton birakildiysa */
     {
+      /* Eger buton oncesinde basili idiyse (butondan el cekilme ani) */
       if (button_state == 1)
       {
-        if (HAL_GetTick() - button_press_start > 50) /* Titresim engelleme (Debounce) */
+        /* En az 50 ms basili kaldiysa (Kisa basim & Titresim engelleme/Debounce kontrolu) */
+        if ((HAL_GetTick() - button_press_start) > 50) 
         {
-           if (factory_reset_done) {
-               /* Fabrika resetinden sonra buton birakildi, degeri artirma. Sadece bayragi sifirla. */
-               factory_reset_done = 0;
-           } else {
-               /* Normal kisa basim veya normal calisma sirasinda uzun basim (Degeri 1 artir) */
-               blink_count++;
-               if (blink_count > 7) blink_count = 4;
-               Flash_Write(FLASH_USER_START_ADDR, blink_count);
-           }
+          blink_count++; /* Yanip sonme sayisini 1 artir */
+          
+          if (blink_count > 7) /* Eger deger 7'yi asarsa */
+          {
+            blink_count = 4; /* Basa (4'e) don */
+          }
+          Flash_Write(FLASH_USER_START_ADDR, blink_count); /* Yeni degeri kalici hafizaya yaz */
         }
-        button_state = 0;
-        boot_check_active = 0; /* Buton birakildigi an boot kontrolunu tamamen iptal et */
+        button_state = 0; /* Buton birakildi isareti koy */
       }
     }
   }
